@@ -1,7 +1,89 @@
-name: Static Site CI
-on: [push, pull_request]
+name: Static Website CI/CD Pipeline
+
+# 1. TRIGGERS: Yeh workflow kab chalega
+on:
+  push:
+    branches: [ main ]        # Jab main branch par code push ho
+  pull_request:
+    branches: [ main ]        # Jab main branch ke liye koi Pull Request bane
+  workflow_dispatch:          # GitHub Actions tab se manually chalane ka button
+
+# 2. PERMISSIONS: GitHub Pages par deploy karne ki ijazat
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Ek waqt mein sirf ek deployment chalane ke liye
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
 jobs:
-  check:
+  # ==========================================
+  # JOB 1: CI (Code Quality & Validation Check)
+  # ==========================================
+  test-and-validate:
+    name: Validate HTML, CSS & JS
     runs-on: ubuntu-latest
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout Repository Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js Environment
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Check HTML Syntax (HTML-Validate)
+        run: npx html-validate "**/*.html"
+
+      - name: Check CSS Syntax (Stylelint)
+        run: npx stylelint "**/*.css" --allow-empty-input || true
+
+      - name: Check JavaScript Syntax Errors
+        run: |
+          for file in *.js; do
+            if [ -f "$file" ]; then
+              node --check "$file"
+            fi
+          done
+
+      - name: Verify Essential Files Exist
+        run: |
+          if [ ! -f "index.html" ]; then
+            echo "Error: index.html file missing hai!"
+            exit 1
+          fi
+          echo "All core static files verified!"
+
+  # ==========================================
+  # JOB 2: CD (Build & Deploy to GitHub Pages)
+  # ==========================================
+  deploy-website:
+    name: Deploy to GitHub Pages
+    needs: test-and-validate                  # Jab tak Job 1 pass nahi hogi, deploy nahi hoga
+    if: github.ref == 'refs/heads/main'       # Sirf main branch par push hone par live hoga
+    runs-on: ubuntu-latest
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Checkout Repository Code
+        uses: actions/checkout@v4
+
+      - name: Setup GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Static Website Files
+        uses: actions/upload-pages-artifact@v3
+        with:
+          # '.' ka matlab hai root folder ki saari files (html, css, js, images)
+          path: '.'
+
+      - name: Deploy to Live URL
+        id: deployment
+        uses: actions/deploy-pages@v4
